@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拍一下,分一分|垃圾分類小幫手</title>
+<meta name="description" content="用手機拍下手上的東西,立刻知道該丟一般垃圾、資源回收、廚餘還是特殊回收。照片只在你的裝置上辨識,不會上傳。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+:root{
+  --ground:#E8EDEF; --ink:#18262B; --muted:#5B6B72; --line:#C5D0D5; --panel:#F7F9FA;
+  --general:#3A4A57; --recycle:#1F7A4D; --food:#B8791A; --special:#B3392F;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 16px/1.65 "Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 56px}
+h1{font-size:28px;line-height:1.25;font-weight:900;margin:8px 0 4px;letter-spacing:.02em}
+.sub{margin:0 0 20px;color:var(--muted)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+
+/* viewfinder: the one memorable element */
+.finder{position:relative;aspect-ratio:4/3;background:var(--ink);display:grid;place-items:center;overflow:hidden}
+.finder img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.finder.has img{display:block}
+.finder .hint{color:#C9D6DB;text-align:center;padding:0 24px;font-weight:500}
+.finder.has .hint{display:none}
+.finder i{position:absolute;width:28px;height:28px;border:4px solid #fff;opacity:.9}
+.finder i:nth-of-type(1){top:12px;left:12px;border-right:0;border-bottom:0}
+.finder i:nth-of-type(2){top:12px;right:12px;border-left:0;border-bottom:0}
+.finder i:nth-of-type(3){bottom:12px;left:12px;border-right:0;border-top:0}
+.finder i:nth-of-type(4){bottom:12px;right:12px;border-left:0;border-top:0}
+.finder.busy::after{content:"辨識中…";position:absolute;inset:0;display:grid;place-items:center;background:rgba(24,38,43,.65);color:#fff;font-weight:700}
+
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.btn{display:block;text-align:center;padding:14px 12px;border:2px solid var(--ink);background:var(--ink);color:#fff;font-weight:700;cursor:pointer;min-height:52px}
+.btn.alt{background:transparent;color:var(--ink)}
+.btn input{display:none}
+.status{min-height:24px;margin:10px 0 0;color:var(--muted);font-size:14px}
+
+/* result tag */
+#result{margin-top:18px;display:none}
+#result.show{display:block}
+.tag{background:var(--c);color:#fff;padding:18px 18px 16px}
+.tag .where{font-size:15px;font-weight:500;opacity:.92}
+.tag .bin{font-size:38px;line-height:1.15;font-weight:900;letter-spacing:.04em;margin:2px 0}
+.tag .item{font-size:18px;font-weight:700}
+.detail{background:var(--panel);border:1px solid var(--line);border-top:0;padding:14px 18px}
+.detail p{margin:0 0 8px}
+.detail small{color:var(--muted)}
+.fix{margin-top:12px}
+.fix b{display:block;margin-bottom:6px;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:2px solid var(--c);background:transparent;color:var(--c);padding:6px 12px;font-weight:700;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--c);color:#fff}
+
+/* guide */
+h2{font-size:20px;margin:36px 0 10px}
+.search{width:100%;padding:12px 14px;border:2px solid var(--ink);background:var(--panel);margin-bottom:6px}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:grid;grid-template-columns:10px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.list li::before{content:"";background:var(--c);width:10px;height:100%;min-height:24px}
+.list strong{display:block}
+.list span{color:var(--muted);font-size:14px}
+.empty{color:var(--muted);padding:12px 0}
+footer{margin-top:32px;color:var(--muted);font-size:13px}
+@media (prefers-reduced-motion:no-preference){.tag{animation:pop .18s ease-out}@keyframes pop{from{transform:scale(.97)}}}
+</style>
+</head>
+<body>
+<main>
+  <h1>拍一下,分一分</h1>
+  <p class="sub">拍下手上的東西,告訴你該丟哪一桶。照片只在你的手機上辨識,不會上傳。</p>
+
+  <div class="finder" id="finder" role="img" aria-label="照片預覽">
+    <i></i><i></i><i></i><i></i>
+    <img id="preview" alt="">
+    <div class="hint">把物品放在畫面中央,背景單純時最準</div>
+  </div>
+
+  <div class="actions">
+    <label class="btn">拍照<input id="cam" type="file" accept="image/*" capture="environment"></label>
+    <label class="btn alt">選擇相片<input id="pick" type="file" accept="image/*"></label>
+  </div>
+  <p class="status" id="status" role="status" aria-live="polite">正在載入辨識模型…</p>
+
+  <section id="result" aria-live="polite"></section>
+
+  <h2>常見物品速查</h2>
+  <input class="search" id="q" type="search" placeholder="輸入物品名稱,例如:珍珠奶茶杯" aria-label="搜尋物品">
+  <ul class="list" id="list"></ul>
+
+  <footer>各縣市規定略有不同,實際請以所在地環境局公告為準。辨識結果僅供參考。</footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+<script>
+const CATS = {
+  general:{name:'一般垃圾', where:'丟進垃圾車 / 公共垃圾桶', color:'var(--general)'},
+  recycle:{name:'資源回收', where:'丟進資源回收桶 / 回收車', color:'var(--recycle)'},
+  food:   {name:'廚餘',     where:'交給廚餘回收桶 / 廚餘車', color:'var(--food)'},
+  special:{name:'特殊回收', where:'交給回收點或販賣業者', color:'var(--special)'}
+};
+
+/* 辨識結果(ImageNet 英文標籤)→ 台灣分類。由上而下,先符合者優先。 */
+const RULES = [
+  [/beer bottle|wine bottle|whiskey jug|red wine|beer glass|goblet|vase/, 'recycle','玻璃瓶罐','倒空、沖洗後回收。瓶蓋與瓶身分開;陶瓷、耐熱玻璃、鏡子不能放進來。'],
+  [/water bottle|pop bottle|water jug|pill bottle|soap dispenser|lotion|sunscreen|bottle/, 'recycle','塑膠瓶','倒空、沖洗、壓扁,瓶蓋與標籤盡量分開。'],
+  [/milk can|can opener|oil filter|barrel|tin/, 'recycle','鐵鋁罐','倒空、沖洗、壓扁。'],
+  [/coffee mug|teapot|plate|soup bowl|mixing bowl|porcelain|measuring cup/, 'general','陶瓷 / 碗盤','陶瓷、瓷器不能回收,包好避免割傷清潔人員。'],
+  [/\bcup\b|espresso|eggnog/, 'recycle','紙杯 / 杯類','沖洗乾淨可回收;若有殘渣或內側髒污,請丟一般垃圾。吸管與杯蓋另外分開。'],
+  [/carton|envelope|book jacket|binder|menu|comic book|crossword|newspaper|paper|cardboard|crate/, 'recycle','紙類 / 紙容器','保持乾燥乾淨。膠帶、釘書針盡量撕除;沾到油污的紙改丟一般垃圾。'],
+  [/paper towel|toilet tissue|tissue|diaper|packet|band aid/, 'general','衛生紙 / 零食包裝','用過的衛生紙、複合材質包裝袋不能回收。'],
+  [/plastic bag|shower cap|plastic wrap|bag/, 'recycle','塑膠袋','乾淨的塑膠袋可回收;沾到油污或食物殘渣的請丟一般垃圾。'],
+  [/banana|orange|lemon|granny smith|strawberry|pineapple|pomegranate|\bfig\b|jackfruit|custard apple|apple/, 'food','水果 / 果皮','多數果皮果肉是廚餘。柚子皮、椰子殼、榴槤殼、芒果籽等硬殼硬籽屬一般垃圾。'],
+  [/broccoli|cauliflower|cucumber|bell pepper|mushroom|cabbage|zucchini|squash|artichoke|corn|\bear\b|potato/, 'food','蔬菜 / 食物殘渣','菜葉菜根為廚餘。太硬的玉米梗、大骨頭、貝殼請丟一般垃圾。'],
+  [/pizza|cheeseburger|hotdog|burrito|bagel|pretzel|french loaf|dough|meat loaf|potpie|carbonara|spaghetti|ice cream|trifle|guacamole|consomme|hot pot|egg/, 'food','剩食 / 熟食','熟食剩菜是廚餘。盡量瀝乾湯汁,並移除塑膠袋、竹籤、餐具。'],
+  [/cellular telephone|remote control|mouse|laptop|notebook|hand-held computer|ipod|monitor|screen|desktop computer|keyboard|printer|modem|radio|hair dryer|microwave|toaster|refrigerator|washer|television|speaker|joystick|digital clock|iron/, 'special','電子 / 電器','廢電子電器請交給販賣業者、地方回收點或回收車,勿與一般垃圾混丟。'],
+  [/flashlight|torch|spotlight|table lamp|lampshade|light bulb/, 'special','電池 / 燈具','電池、日光燈管、燈泡請拿到便利商店、量販店或回收點的專用回收箱。']
+];
+
+/* 速查表 */
+const GUIDE = [
+  ['保特瓶、塑膠瓶','recycle','倒空沖洗壓扁,瓶蓋分開'],
+  ['鋁箔包、利樂包','recycle','沖洗、壓扁、晾乾'],
+  ['鐵罐、鋁罐','recycle','倒空沖洗壓扁'],
+  ['玻璃瓶罐','recycle','沖洗乾淨,瓶蓋分開'],
+  ['報紙、紙箱、書本','recycle','保持乾燥,紙箱壓平'],
+  ['乾淨紙杯、紙餐盒','recycle','沖洗乾淨才可回收'],
+  ['珍珠奶茶杯(塑膠)','recycle','倒掉珍珠與冰塊、洗淨,吸管與封膜另丟一般垃圾'],
+  ['吸管、封口膜','general','太小、太薄,不易回收'],
+  ['衛生紙、濕紙巾','general','紙纖維太短,無法回收'],
+  ['油污紙盒、披薩盒','general','沾到油的紙無法回收;乾淨部分可撕下回收'],
+  ['陶瓷碗盤、馬克杯','general','不可與玻璃一起回收'],
+  ['菸蒂、尿布、貓砂','general',''],
+  ['保麗龍(乾淨)','recycle','乾淨的可回收;沾到食物的丟一般垃圾'],
+  ['菜葉、果皮、剩菜剩飯','food','瀝乾湯汁,去除餐具與塑膠袋'],
+  ['茶渣、咖啡渣','food','瀝乾後投入廚餘桶'],
+  ['大骨頭、貝殼、柚子皮、榴槤殼','general','太硬、不易分解,不屬廚餘'],
+  ['乾電池、鈕扣電池','special','交給便利商店或量販店回收箱'],
+  ['日光燈管、燈泡','special','小心破裂,交給回收點'],
+  ['手機、電腦、電視、冰箱','special','交給販賣業者回收或預約回收車'],
+  ['過期藥品、針頭','special','請交藥局或醫療院所指定回收點']
+];
+
+const $ = id => document.getElementById(id);
+let model = null;
+
+mobilenet.load({version:2, alpha:1.0}).then(m => {
+  model = m; setStatus('模型就緒,拍一張照片吧。');
+}).catch(() => setStatus('模型載入失敗,請檢查網路後重新整理。你仍可使用下方的速查表。'));
+
+function setStatus(t){ $('status').textContent = t; }
+
+async function handleFile(file){
+  if(!file) return;
+  const url = URL.createObjectURL(file);
+  const img = $('preview');
+  img.src = url;
+  $('finder').classList.add('has');
+  await img.decode().catch(()=>{});
+  if(!model){ setStatus('模型還沒準備好,請稍候再試。'); return; }
+  $('finder').classList.add('busy'); setStatus('');
+  try{
+    const preds = await model.classify(img, 5);
+    show(judge(preds), preds);
+  }catch(e){ setStatus('辨識時發生錯誤,請換一張照片再試。'); }
+  $('finder').classList.remove('busy');
+}
+
+function judge(preds){
+  for(const p of preds){
+    const label = p.className.toLowerCase();
+    for(const [re, cat, item, tip] of RULES){
+      if(re.test(label) && p.probability > 0.08) return {cat, item, tip, p};
+    }
+  }
+  return null;
+}
+
+function show(hit, preds){
+  const seen = preds.slice(0,3).map(p => p.className.split(',')[0]).join('、');
+  const box = $('result');
+  box.classList.add('show');
+  if(!hit){
+    box.innerHTML = `<div class="tag" style="--c:var(--muted)"><div class="where">這次沒有把握</div><div class="bin">請自己選</div></div>
+    <div class="detail"><p>模型看到的是:${esc(seen)},但對不上分類規則。</p><div class="fix" id="fix"></div></div>`;
+    chips(null); setStatus(''); return;
+  }
+  const c = CATS[hit.cat];
+  const pct = Math.round(hit.p.probability*100);
+  box.innerHTML = `<div class="tag" style="--c:${c.color}"><div class="where">${c.where}</div><div class="bin">${c.name}</div><div class="item">${hit.item}</div></div>
+  <div class="detail"><p>${hit.tip}</p><small>模型看到:${esc(seen)}(把握約 ${pct}%)</small><div class="fix" id="fix"></div></div>`;
+  chips(hit.cat); setStatus('');
+}
+
+function chips(active){
+  $('fix').innerHTML = `<b>覺得不對?改選分類:</b><div class="chips">` +
+    Object.entries(CATS).map(([k,c]) => `<button class="chip" style="--c:${c.color}" data-k="${k}" aria-pressed="${k===active}">${c.name}</button>`).join('') + `</div>`;
+  $('fix').onclick = e => {
+    const k = e.target.dataset && e.target.dataset.k; if(!k) return;
+    $('q').value = ''; renderList('', k);
+    $('list').scrollIntoView({behavior:'smooth', block:'start'});
+    [...document.querySelectorAll('.chip')].forEach(b => b.setAttribute('aria-pressed', b.dataset.k===k));
+  };
+}
+
+function renderList(q, cat){
+  const s = q.trim().toLowerCase();
+  const rows = GUIDE.filter(([n,c,t]) => (!cat || c===cat) && (!s || (n+t).toLowerCase().includes(s)));
+  $('list').innerHTML = rows.length
+    ? rows.map(([n,c,t]) => `<li style="--c:${CATS[c].color}"><div><strong>${n}|${CATS[c].name}</strong>${t?`<span>${t}</span>`:''}</div></li>`).join('')
+    : `<li class="empty" style="display:block">找不到「${esc(q)}」。試試較短的關鍵字,或洽詢當地環境局。</li>`;
+}
+
+function esc(s){ return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+$('cam').onchange = e => handleFile(e.target.files[0]);
+$('pick').onchange = e => handleFile(e.target.files[0]);
+$('q').oninput = e => renderList(e.target.value);
+renderList('');
+</script>
+</body>
+</html>
